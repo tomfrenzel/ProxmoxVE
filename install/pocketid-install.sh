@@ -24,6 +24,7 @@ ENCRYPTION_KEY=$(openssl rand -base64 32)
 cat <<EOF >/opt/pocket-id/.env
 APP_ENV=production
 APP_URL=https://${public_url}
+DB_CONNECTION_STRING=data
 TRUST_PROXY=false
 # MAXMIND_LICENSE_KEY=
 PORT=1411

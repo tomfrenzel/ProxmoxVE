@@ -75,6 +75,47 @@ function update_script() {
     fetch_and_deploy_gh_release "pocket-id" "pocket-id/pocket-id" "singlefile" "latest" "/opt/pocket-id/" "pocket-id_linux_$(arch_resolve)"
     mv /opt/env /opt/pocket-id/.env
 
+    if grep -qE "^ACCENT_COLOR=[\"']?[^\"'[:space:]]" /opt/pocket-id/.env; then
+      msg_warn "ACCENT_COLOR is unsupported in v3. Use Appearance in the UI, or APPEARANCE if UI_CONFIG_DISABLED=true."
+    fi
+
+    msg_info "Migrating configuration"
+    if ! grep -q '^DB_CONNECTION_STRING=' /opt/pocket-id/.env; then
+      printf '\nDB_CONNECTION_STRING=data\n' >>/opt/pocket-id/.env
+    fi
+
+    if ! grep -q '^AUTO_CREATE_CLIENT_SECRET=' /opt/pocket-id/.env; then
+      sed -i 's/^AUTO_CREATE_OIDC_CLIENT_SECRET=/AUTO_CREATE_CLIENT_SECRET=/' /opt/pocket-id/.env
+    fi
+    if ! grep -q '^EMAIL_VERIFICATION=' /opt/pocket-id/.env; then
+      sed -i -E \
+        -e 's/^EMAIL_VERIFICATION_ENABLED=/EMAIL_VERIFICATION=/' \
+        -e "s#^(EMAIL_VERIFICATION=[\"']?)true([\"'[:space:]]|$)#\1optional\2#" \
+        -e "s#^(EMAIL_VERIFICATION=[\"']?)false([\"'[:space:]]|$)#\1disabled\2#" /opt/pocket-id/.env
+    fi
+    if ! grep -q '^EMAIL_LOGIN_CODES=' /opt/pocket-id/.env; then
+      sed -i -E \
+        -e 's/^EMAIL_ONE_TIME_ACCESS_AS_UNAUTHENTICATED_ENABLED=/EMAIL_LOGIN_CODES=/' \
+        -e "s#^(EMAIL_LOGIN_CODES=[\"']?)true([\"'[:space:]]|$)#\1enabled\2#" \
+        -e "s#^(EMAIL_LOGIN_CODES=[\"']?)false([\"'[:space:]]|$)#\1disabled\2#" /opt/pocket-id/.env
+    fi
+    if grep -qE "^UI_CONFIG_DISABLED=[\"']?(1|t|T|true|TRUE|True)([\"'[:space:]]|$)" /opt/pocket-id/.env &&
+      grep -qE "^SMTP_HOST=[\"']?[^\"'#[:space:]]" /opt/pocket-id/.env &&
+      ! grep -q '^SMTP_ENABLED=' /opt/pocket-id/.env; then
+      if grep -qE "^SMTP_FROM=[\"']?[^\"'#[:space:]]" /opt/pocket-id/.env; then
+        printf '\nSMTP_ENABLED=true\n' >>/opt/pocket-id/.env
+      else
+        msg_warn "SMTP_HOST is configured but SMTP_FROM is missing. Configure a sender address before enabling SMTP in v3."
+      fi
+    fi
+
+    sed -i -E '/^(ACCENT_COLOR|EMAIL_ONE_TIME_ACCESS_AS_ADMIN_ENABLED)=/d' /opt/pocket-id/.env
+    msg_ok "Migrated configuration"
+
+    if grep -qE '^EMAIL_(LOGIN_NOTIFICATION_(MODE|ENABLED)|API_KEY_EXPIRATION_ENABLED)=' /opt/pocket-id/.env; then
+      msg_warn "Email notification settings are now managed in the UI."
+    fi
+
     msg_info "Starting Service"
     systemctl start pocketid
     msg_ok "Started Service"
